@@ -138,7 +138,7 @@ extern void input_poll ( void )
 	return;
 }
 
-static void poll_switches ( void )
+static void poll_switches ( void ) //Consider what switches will be used
 {
 
 	// todo: store the state of the switches in device_state.sw
