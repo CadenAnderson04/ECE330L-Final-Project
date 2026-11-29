@@ -20,6 +20,8 @@
 #include "main.h"
 #include "usb_host.h"
 #include "seg7.h"
+#include "tmpl.h"
+
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -66,6 +68,8 @@ void MX_USB_HOST_Process(void);
 //void Play_Note(int note,int size,int tempo,int space);
 //extern void Seven_Segment_Digit (unsigned char digit, unsigned char hex_char, unsigned char dot);
 //extern void Seven_Segment(unsigned int HexValue);
+extern void input_poll(void);
+extern void game_logic(void);
 
 /* USER CODE END PFP */
 
@@ -189,43 +193,17 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-
-
-
-
-
   while (1)
   {
-	  int i,j;
-	  Message_Pointer = &Message[0];
-	  Save_Pointer = &Message[0];
-	  Message_Length = sizeof(Message)/sizeof(Message[0]);
-	  Delay_msec = 200;
-	  Animate_On = 1;
-	  //********* Reset CRC value ********************
-	  CRC->CR = 1; // RESET bit 0 sets CRC_DR to 0xFFFFFFFF - STEP 2 CHANGE
-	  //********* Calculate CRC **********************
-	  for (j = 0; j < Message_Length; j++) {
-		  CRC->DR = Message[j]; // Feed each byte of the message into CRC data register - STEP 3 CHANGE
-	  }
-	  //********* Read CRC value into CRC_Rx ********
-	  CRC_Rx = CRC->DR; //  - STEP 4 CHANGE
-	  GPIOD->ODR = CRC_Rx ^ CRC_Tx; //XOR the sent and received CRC values and display on LEDs
-	  HAL_Delay(5000); // Delay 5 seconds to allow message to scroll
-	  Animate_On = 0; // Stop scrolling message
-	  Seven_Segment(CRC_Tx); // Display CRC for sent message
-	  HAL_Delay(1000); // Delay 1 second
-	  for (i=0 ; i<8 ; i++) // Clear the display
-	  {
-	  Seven_Segment_Digit(i,SPACE,0);
-	  }
-	  HAL_Delay(500); // Delay 1/2 second
+      /* USER CODE END WHILE */
 
-	  Seven_Segment(CRC_Rx); // Display CRC calculated from received message
-	  HAL_Delay(1000); // Delay for 1 second
+      /* USER CODE BEGIN 3 */
 
+      // Read the latest switches, buttons, and potentiometer values.
+      input_poll();
 
-    /* USER CODE BEGIN 3 */
+      // Run the current game phase and check for a transition.
+      game_logic();
   }
   /* USER CODE END 3 */
 }
