@@ -9,6 +9,8 @@
 // headers
 #include "tmpl.h"
 #include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
 
 // forward declarations
 static void poll_switches ( void );
@@ -331,6 +333,234 @@ extern void draw_board ( map _map )
 	return;
 }
 
+// Main prepares this image. SysTick displays it.
+static map placement_display;
+static volatile bool placement_display_ready = false;
+
+void placement_display_step(void)
+{
+    if (placement_display_ready && Animate_On == 0)
+    {
+        draw_board(placement_display);
+    }
+}
+
+// Return true once for each debounced PC10 press.
+static bool placement_pressed(int player_number)
+{
+    // Static variables retain their values between calls to this function.
+
+    // Remember which player was handled during the previous call.
+    // -1 ensures the first player triggers the setup block below.
+    static int previous_player = -1;
+
+    // Remember the last observed button state.
+    // true means pressed, and false means released.
+    static bool previous_button = true;
+
+    // Remember whether a release has occurred so another press can count.
+    // false prevents a held button from repeatedly placing ships.
+    static bool armed = false;
+
+    // Remember the time when the button last changed or setup began.
+    // This timestamp is used to measure the 20 ms debounce interval.
+    static uint32_t changed_at = 0;
+
+    bool button = device_state.pc10;
+    uint32_t now = HAL_GetTick();
+
+    // Require a fresh release when a player's setup begins.
+    if (player_number != previous_player)
+    {
+        // Remember that this player's placement phase has begun.
+        previous_player = player_number;
+
+        // Start tracking the button from its current pressed/released state.
+        previous_button = button;
+
+        // Begin a new debounce interval using the current time.
+        changed_at = now;
+
+        // Require this player to release the button before placing a ship.
+        // This prevents the previous phase's held press from carrying over.
+        armed = false;
+    }
+
+    if (button != previous_button)
+    {
+        // Remember the newly observed button state.
+        previous_button = button;
+
+        // Restart the debounce interval after every button change.
+        // Button bounce keeps restarting this timer until the input settles.
+        changed_at = now;
+    }
+
+    // Wait for the button state to remain stable for 20 ms.
+    if ((uint32_t)(now - changed_at) < 20U)
+    {
+        return false;
+    }
+
+    // !button means button is false, so PC10 is released.
+    // Reaching here means that release has been stable for at least 20 ms.
+    if (!button)
+    {
+        // Allow the next stable press to count as one placement request.
+        armed = true;
+
+        // Releasing the button does not request a placement.
+        return false;
+    }
+
+    if (armed)
+    {
+        armed = false;
+        return true;
+    }
+
+    return false;
+}
+
+static void place_boats(int player_number)
+{
+    if (players[player_number].boats >= 5)
+    {
+        return;
+    }
+
+    Animate_On = 0;
+
+    // First three ships are singles. Last two are doubles.
+    int length = 1;
+
+    if (players[player_number].boats >= 3)
+    {
+        length = 2;
+    }
+
+    // 1U << 12 creates a mask with only bit 12 set.
+    // & isolates bit 12 from the stored GPIOC switch reading.
+    // != 0U produces true when PC12 is high, selecting vertical placement.
+    // A low PC12 produces false, selecting horizontal placement.
+    // The U suffix specifies an unsigned integer.
+    bool vertical = (device_state.sw & (1U << 12)) != 0U;
+
+    int x;
+    int y;
+
+    // Convert potentiometer readings into map coordinates.
+    if (vertical)
+    {
+        x = device_state._pa[0] / 256;   // 0 through 15
+        y = device_state._pa[1] / 2048;  // 0 through 1
+    }
+    else
+    {
+        x = device_state._pa[0] / 512;          // 0 through 7
+        y = (device_state._pa[1] * 3U) / 4096U; // 0 through 2
+    }
+
+    map board = players[player_number].maps[SHIP];
+    bool valid = true;
+
+    // Check that every segment fits and is empty.
+    if (vertical)
+    {
+        if (y + length > 2)
+        {
+            valid = false;
+        }
+        else
+        {
+            for (int i = 0; i < length; i++)
+            {
+                if (board.vertical[y + i][x] != STILL)
+                {
+                    valid = false;
+                }
+            }
+        }
+    }
+    else
+    {
+        if (x + length > 8)
+        {
+            valid = false;
+        }
+        else
+        {
+            for (int i = 0; i < length; i++)
+            {
+                if (board.horizontal[y][x + i] != STILL)
+                {
+                    valid = false;
+                }
+            }
+        }
+    }
+
+    // Sample the button even when the position is invalid.
+    bool pressed = placement_pressed(player_number);
+
+    if (pressed && valid)
+    {
+        // A single ship occupies one display segment.
+        // A double ship occupies two display segments.
+        // This loop marks each occupied segment in the local board copy.
+        // Here, HIT makes the ship segment display at full brightness.
+        for (int i = 0; i < length; i++)
+        {
+            if (vertical)
+            {
+                // Keep column x fixed and move down through rows y + i.
+                board.vertical[y + i][x] = HIT;
+            }
+            else
+            {
+                // Keep row y fixed and move right through columns x + i.
+                board.horizontal[y][x + i] = HIT;
+            }
+        }
+
+        // Copy the completed local board into this player's saved ship map.
+        // This preserves the ship after this function returns.
+        players[player_number].maps[SHIP] = board;
+
+        // Count one successfully placed ship.
+        // A double occupies two segments but still counts as one ship.
+        players[player_number].boats++;
+    }
+
+    // Add the cursor only to the temporary display copy.
+    if (vertical)
+    {
+        // Mark the selected vertical segment as the blinking cursor.
+        // draw_board() recognizes CURSOR and applies its blink timing.
+        // The player's saved ship map was copied before this assignment.
+        board.vertical[y][x] = CURSOR;
+    }
+    else
+    {
+        // Mark the selected horizontal segment as the blinking cursor.
+        board.horizontal[y][x] = CURSOR;
+    }
+
+    // On the next call, board is copied from the saved ship map again.
+    // Moving the cursor therefore restores the previous position's
+    // original appearance, including any ship underneath it.
+
+    // Pause interrupts briefly while publishing the whole image.
+    uint32_t saved_interrupts = __get_PRIMASK();
+
+    __disable_irq();
+
+    placement_display = board;
+    placement_display_ready = true;
+
+    __set_PRIMASK(saved_interrupts);
+}
+
 extern void game_logic ( void )
 {
 
@@ -352,18 +582,18 @@ extern void game_logic ( void )
 		case STATE_P1_PLACE:
 
 			// transition
-			if ( 0 )
+			if (players[PLAYER_A].boats == 5){
 				state = STATE_P2_PLACE;
-
+			}
 			break;
 
 		// player 2 places boats
 		case STATE_P2_PLACE:
 
 			// transition
-			if ( 0 )
-				state = STATE_P2_PLACE;
-
+			if (players[PLAYER_B].boats == 5) {
+				state = STATE_P1_TURN;
+			}
 			break;
 
 		// player 1 takes a shot
@@ -426,6 +656,7 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
     // Initialize once when entering the start screen.
     if (!initialized)
     {
+    	placement_display_ready = false;
         // Pause scrolling while updating the marquee settings.
         Animate_On = 0;
 
@@ -460,7 +691,7 @@ void state_p1_place ( void ) //
 {
 
 	// todo
-	//
+	place_boats(PLAYER_A);
 
 	// done
 	return;
@@ -470,7 +701,7 @@ void state_p2_place ( void )
 {
 
 	// todo
-	//
+	place_boats(PLAYER_B);
 
 	// done
 	return;
