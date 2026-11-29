@@ -156,8 +156,8 @@ static void poll_potentiometers ( void )
 		ADC1->SQR3 = i + 1; //ADC Channel i + 1 set for potentiometer
 		ADC1->CR2 |= (1<<30); // Start a conversion on ADCi+1 by forcing bit 30 in CR2 to 1 while keeping other bits unchanged
 		if (ADC1->SR & 1<<1) {
-			analog_value = (ADC1->DR); // capture analog value
-			device_state._pa[i] = analog_value;
+			device_state._pa[i] = (ADC1->DR); // capture analog value
+
 		}
 	}
 	// done
@@ -404,7 +404,7 @@ extern void game_logic ( void )
 	return;
 }
 
-void state_start ( void )
+void state_start ( void ) // High Level functionality, display BATTLESHIP until button is pressed and wipe previous game contents
 {
 
 	// todo
@@ -456,7 +456,7 @@ void state_start ( void )
 	return;
 }
 
-void state_p1_place ( void )
+void state_p1_place ( void ) //
 {
 
 	// todo
