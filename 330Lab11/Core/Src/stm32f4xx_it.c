@@ -189,7 +189,6 @@ void SysTick_Handler(void)
 timer_step();
   /* USER CODE BEGIN SysTick_IRQn 0 */
 
-timer_step();
 placement_display_step();
 
 COUNT++;  // Increment note duration counter
