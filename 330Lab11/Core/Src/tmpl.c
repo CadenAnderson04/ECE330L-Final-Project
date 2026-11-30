@@ -17,12 +17,12 @@ static void poll_switches ( void );
 static void poll_potentiometers ( void );
 static void store_message ( const char *p_message );
 
-static fn_state *state_start;
-static fn_state *state_p1_place;
-static fn_state *state_p2_place;
-static fn_state *state_p1_turn;
-static fn_state *state_p2_turn;
-static fn_state *state_result;
+void state_start(void);
+void state_p1_place(void);
+void state_p2_place(void);
+void state_p1_turn(void);
+void state_p2_turn(void);
+void state_result(void);
 
 // data
 static fn_state *_pfn_states[] =
