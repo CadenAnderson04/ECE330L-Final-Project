@@ -543,18 +543,25 @@ static void place_boats(int player_number)
         players[player_number].boats++;
     }
 
-    // Add the cursor only to the temporary display copy.
-    if (vertical)
+    // Preview every segment of the ship using the blinking cursor.
+    for (int i = 0; i < length; i++)
     {
-        // Mark the selected vertical segment as the blinking cursor.
-        // draw_board() recognizes CURSOR and applies its blink timing.
-        // The player's saved ship map was copied before this assignment.
-        board.vertical[y][x] = CURSOR;
-    }
-    else
-    {
-        // Mark the selected horizontal segment as the blinking cursor.
-        board.horizontal[y][x] = CURSOR;
+        if (vertical)
+        {
+            // Stay within the two vertical rows.
+            if (y + i < 2)
+            {
+                board.vertical[y + i][x] = CURSOR;
+            }
+        }
+        else
+        {
+            // Stay within the eight horizontal columns.
+            if (x + i < 8)
+            {
+                board.horizontal[y][x + i] = CURSOR;
+            }
+        }
     }
 
     // On the next call, board is copied from the saved ship map again.
