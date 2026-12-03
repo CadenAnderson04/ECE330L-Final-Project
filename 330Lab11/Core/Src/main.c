@@ -169,9 +169,15 @@ int main(void)
   GPIOC->MODER |= 0x0; // Port C mode register - all inputs
   GPIOE->ODR = 0xFFFF; // Set all Port E pins high
   /*** Configure ADC1 ***/
-  RCC->APB2ENR |= 1<<8;  // Turn on ADC1 clock by forcing bit 8 to 1 while keeping other bits unchanged
-  ADC1->SMPR2 |= 1; // 15 clock cycles per sample
-  ADC1->CR2 |= 1;        // Turn on ADC1 by forcing bit 0 to 1 while keeping other bits unchanged
+  // Enable ADC1's clock.
+  RCC->APB2ENR |= (1U << 8);
+  // Divide the APB2 clock by 4 for the ADC.
+  ADC->CCR = (ADC->CCR & ~(3U << 16)) | (1U << 16);
+  // Allow 56 sampling cycles on channels 1, 2, and 3.
+  ADC1->SMPR2 = (3U << 3) | (3U << 6) | (3U << 9);
+  // Enable ADC1 and allow it to stabilize.
+  ADC1->CR2 |= 1U;
+  HAL_Delay(1);
 
   /*** Turn on CRC Clock in AHB1ENR to enable CRC hardware ***/
   RCC->AHB1ENR |= 1<<12; // Turn on CRC clock by forcing bit 12 to 1 while keeping other bits unchanged - STEP 1 CHANGE
