@@ -154,14 +154,25 @@ static void poll_potentiometers ( void )
 
 	// todo: iterate through each potentiometer and store the value in the corresponding index of device_state._pa
 	//
-	for (int i = 0; i < 3; i++){
-		ADC1->SQR3 = i + 1; //ADC Channel i + 1 set for potentiometer
-		ADC1->CR2 |= (1<<30); // Start a conversion on ADCi+1 by forcing bit 30 in CR2 to 1 while keeping other bits unchanged
-		if (ADC1->SR & 1<<1) {
-			device_state._pa[i] = (ADC1->DR); // capture analog value
+	for (int i = 0; i < 3; i++)
+	    {
+	        // Select ADC channel 1, 2, or 3.
+	        ADC1->SQR3 = i + 1;
 
-		}
-	}
+	        // Clear any previous end-of-conversion flag.
+	        ADC1->SR &= ~(1U << 1);
+
+	        // Start this channel's conversion.
+	        ADC1->CR2 |= (1U << 30);
+
+	        // Wait until this conversion finishes.
+	        while ((ADC1->SR & (1U << 1)) == 0U)
+	        {
+	        }
+
+	        // Save the result before selecting another channel.
+	        device_state._pa[i] = ADC1->DR;
+	    }
 	// done
 	return;
 }
