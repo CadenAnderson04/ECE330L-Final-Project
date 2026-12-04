@@ -579,6 +579,84 @@ static void place_boats(int player_number)
     __set_PRIMASK(saved_interrupts);
 }
 
+static bool turn_shot_completed = false;
+static int remaining_ships[PLAYER_QUANTITY] = { 7, 7 };
+
+// Helper to check whether a single target cell is already in the shooter's shot map.
+static bool already_fired_at(int shooter, bool vertical, int x, int y)
+{
+    const map *shots = &players[shooter].maps[SHOT];
+    cell_t state = vertical ? shots->vertical[y][x] : shots->horizontal[y][x];
+    return (state == HIT || state == MISS);
+}
+
+// Helper to read/write a cell on a given map layer (SHIP or SHOT).
+static cell_t *get_map_cell(int player_idx, map_type_t layer, bool vertical, int x, int y)
+{
+    map *m = &players[player_idx].maps[layer];
+    return vertical ? &m->vertical[y][x] : &m->horizontal[y][x];
+}
+
+// Shared turn routine for P1 (shooter=PLAYER_A, target=PLAYER_B) and P2 (shooter=PLAYER_B, target=PLAYER_A).
+static void take_shot(int shooter, int target)
+{
+    Animate_On = 0;
+
+    // Optional: use SW bit 12 to pick vertical vs. horizontal grid, or lock to one orientation.
+    bool vertical = (device_state.sw & (1U << 12)) != 0U;
+
+    int x = vertical ? (device_state._pa[0] / 256)          // 0..15
+                     : (device_state._pa[0] / 512);         // 0..7
+    int y = vertical ? (device_state._pa[1] / 2048)         // 0..1
+                     : ((device_state._pa[1] * 3U) / 4096U); // 0..2
+
+    // Reuse or mirror placement_pressed(shooter) so a held PC10 press does not fire immediately.
+    bool pressed = placement_pressed(shooter);
+    bool repeat_shot = already_fired_at(shooter, vertical, x, y);
+
+    if (pressed && !repeat_shot && !turn_shot_completed)
+    {
+        cell_t *target_ship_cell = get_map_cell(target, SHIP, vertical, x, y);
+        cell_t *shooter_shot_cell = get_map_cell(shooter, SHOT, vertical, x, y);
+
+        if (*target_ship_cell == HIT)
+        {
+            *shooter_shot_cell = HIT;
+            *target_ship_cell = STILL; // Mark segment destroyed so it is not counted twice.
+            if (remaining_ships[target] > 0)
+            {
+                remaining_ships[target]--;
+            }
+        }
+        else
+        {
+            *shooter_shot_cell = MISS;
+        }
+
+        turn_shot_completed = true;
+    }
+
+    // Build display image from the shooter's SHOT map plus a blinking CURSOR at (x, y).
+    map view = players[shooter].maps[SHOT];
+    if (!repeat_shot)
+    {
+        if (vertical && y < 2 && x < 16)
+        {
+            view.vertical[y][x] = CURSOR;
+        }
+        else if (!vertical && y < 3 && x < 8)
+        {
+            view.horizontal[y][x] = CURSOR;
+        }
+    }
+
+    uint32_t saved_interrupts = __get_PRIMASK();
+    __disable_irq();
+    placement_display = view;
+    placement_display_ready = true;
+    __set_PRIMASK(saved_interrupts);
+}
+
 extern void game_logic ( void )
 {
 
@@ -616,24 +694,30 @@ extern void game_logic ( void )
 
 		// player 1 takes a shot
 		case STATE_P1_TURN:
-
-			// transition
-			if ( 0 )
-				state = STATE_P2_TURN;
-			else if ( 0 )
+			if (remaining_ships[PLAYER_B] == 0)
+			{
+				turn_shot_completed = false;
 				state = STATE_RESULT;
-
+			}
+			else if (turn_shot_completed)
+			{
+				turn_shot_completed = false;
+				state = STATE_P2_TURN;
+			}
 			break;
 
 		// player 2 takes a shot
 		case STATE_P2_TURN:
-
-			// transition
-			if ( 0 )
-				state = STATE_P1_TURN;
-			else
+			if (remaining_ships[PLAYER_A] == 0)
+			{
+				turn_shot_completed = false;
 				state = STATE_RESULT;
-
+			}
+			else if (turn_shot_completed)
+			{
+				turn_shot_completed = false;
+				state = STATE_P1_TURN;
+			}
 			break;
 
 		// game over
@@ -725,24 +809,14 @@ void state_p2_place ( void )
 	return;
 }
 
-void state_p1_turn ( void )
+void state_p1_turn(void)
 {
-
-	// todo
-	//
-
-	// done
-	return;
+    take_shot(PLAYER_A, PLAYER_B);
 }
 
-void state_p2_turn ( void )
+void state_p2_turn(void)
 {
-
-	// todo
-	//
-
-	// done
-	return;
+    take_shot(PLAYER_B, PLAYER_A);
 }
 
 void state_result ( void )
