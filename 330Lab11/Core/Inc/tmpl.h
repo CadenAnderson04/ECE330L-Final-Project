@@ -27,6 +27,12 @@ enum map_type_e
 	MAP_TYPE_QUANTITY,
 };
 
+// Each map cell uses the existing unsigned-char storage.
+typedef unsigned char cell_t;
+
+// Name the existing map-layer enumeration.
+typedef enum map_type_e map_type_t;
+
 enum game_state_e
 {
 	STATE_START,
