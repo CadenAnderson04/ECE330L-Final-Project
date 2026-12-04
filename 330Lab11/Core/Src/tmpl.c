@@ -765,6 +765,9 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
         // Clear both players' maps and boat counts.
         // STILL is zero in the template.
         memset(players, 0, sizeof(players));
+        remaining_ships[PLAYER_A] = 7;
+        remaining_ships[PLAYER_B] = 7;
+        turn_shot_completed = false;
 
         Save_Pointer = title;
         Message_Pointer = title;
