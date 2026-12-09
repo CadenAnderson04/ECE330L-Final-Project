@@ -591,6 +591,18 @@ static void place_boats(int player_number)
 static bool turn_shot_completed = false;
 static int remaining_ships[PLAYER_QUANTITY] = { 7, 7 };
 
+#define SHOT_FEEDBACK_MS 800U
+
+static uint32_t shot_feedback_started_at = 0;
+static int winning_player = -1;
+
+static bool feedback_finished(void)
+{
+    return turn_shot_completed &&
+           (uint32_t)(HAL_GetTick() - shot_feedback_started_at)
+               >= SHOT_FEEDBACK_MS;
+}
+
 // Helper to check whether a single target cell is already in the shooter's shot map.
 static bool already_fired_at(int shooter, bool vertical, int x, int y)
 {
@@ -610,6 +622,8 @@ static cell_t *get_map_cell(int player_idx, map_type_t layer, bool vertical, int
 static void take_shot(int shooter, int target)
 {
     Animate_On = 0;
+    if (turn_shot_completed)
+        return;
 
     // Optional: use SW bit 12 to pick vertical vs. horizontal grid, or lock to one orientation.
     bool vertical = (device_state.sw & (1U << 12)) != 0U;
@@ -642,12 +656,13 @@ static void take_shot(int shooter, int target)
             *shooter_shot_cell = MISS;
         }
 
+        shot_feedback_started_at = HAL_GetTick();
         turn_shot_completed = true;
     }
 
     // Build display image from the shooter's SHOT map plus a blinking CURSOR at (x, y).
     map view = players[shooter].maps[SHOT];
-    if (!repeat_shot)
+    if (!turn_shot_completed)
     {
         if (vertical && y < 2 && x < 16)
         {
@@ -703,30 +718,30 @@ extern void game_logic ( void )
 
 		// player 1 takes a shot
 		case STATE_P1_TURN:
-			if (remaining_ships[PLAYER_B] == 0)
-			{
-				turn_shot_completed = false;
-				state = STATE_RESULT;
-			}
-			else if (turn_shot_completed)
-			{
-				turn_shot_completed = false;
-				state = STATE_P2_TURN;
-			}
-			break;
+		    if (feedback_finished()) {
+		        turn_shot_completed = false;
+
+		        if (remaining_ships[PLAYER_B] == 0) {
+		            winning_player = PLAYER_A;
+		            state = STATE_RESULT;
+		        } else {
+		            state = STATE_P2_TURN;
+		        }
+		    }
+		    break;
 
 		// player 2 takes a shot
 		case STATE_P2_TURN:
-			if (remaining_ships[PLAYER_A] == 0)
-			{
-				turn_shot_completed = false;
-				state = STATE_RESULT;
-			}
-			else if (turn_shot_completed)
-			{
-				turn_shot_completed = false;
-				state = STATE_P1_TURN;
-			}
+		    if (feedback_finished()) {
+		        turn_shot_completed = false;
+
+		        if (remaining_ships[PLAYER_A] == 0) {
+		            winning_player = PLAYER_B;
+		            state = STATE_RESULT;
+		        } else {
+		            state = STATE_P1_TURN;
+		        }
+		    }
 			break;
 
 		// game over
@@ -767,6 +782,8 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
     // Initialize once when entering the start screen.
     if (!initialized)
     {
+    	shot_feedback_started_at = 0;
+    	winning_player = -1;
     	placement_display_ready = false;
         // Pause scrolling while updating the marquee settings.
         Animate_On = 0;
