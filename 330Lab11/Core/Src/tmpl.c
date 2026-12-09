@@ -195,7 +195,7 @@ extern void draw_board ( map _map )
 
 	// initialized data
 	unsigned char _board[8] = { 0 };
-	bool should_dim   = (device_state.time % 5 == 0 );
+	bool should_dim   = (device_state.time % 2 == 0 );
 	bool should_blink = ( (device_state.time / 250) % 2 == 0 );
 
 	// draw the horizontal segments
