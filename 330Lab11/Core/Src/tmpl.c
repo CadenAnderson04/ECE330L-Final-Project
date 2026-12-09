@@ -472,6 +472,15 @@ static void place_boats(int player_number)
         y = (device_state._pa[1] * 3U) / 4096U; // 0 through 2
     }
 
+    // Keep the entire ship inside the selected map.
+    const int max_x = vertical ? 15 : 8 - length;
+    const int max_y = vertical ? 2 - length : 2;
+
+    if (x < 0) x = 0;
+    if (x > max_x) x = max_x;
+    if (y < 0) y = 0;
+    if (y > max_y) y = max_y;
+
     map board = players[player_number].maps[SHIP];
     bool valid = true;
 
