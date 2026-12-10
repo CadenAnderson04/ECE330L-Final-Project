@@ -15,7 +15,7 @@
 // forward declarations
 static void poll_switches ( void );
 static void poll_potentiometers ( void );
-static void store_message ( const char *p_message );
+static void store_message (char *message, unsigned length );
 
 void state_start(void);
 void state_p1_place(void);
@@ -734,9 +734,10 @@ extern void game_logic ( void )
 
 		// game over
 		case STATE_RESULT:
-			if ( restart_requested )
+			if (restart_requested) {
 				restart_requested = false;
 				state = STATE_START;
+			}
 			break;
 
 		// unknown state -> reset
@@ -755,9 +756,6 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
 	// todo
     static bool initialized = false;
 
-    start_requested = false;
-    restart_requested = false;
-
     // Static storage keeps the message available to SysTick.
     static char title[] =
     {
@@ -774,6 +772,8 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
     // Initialize once when entering the start screen.
     if (!initialized)
     {
+        start_requested = false;
+        restart_requested = false;
     	shot_feedback_started_at = 0;
     	winning_player = -1;
     	placement_display_ready = false;
