@@ -348,6 +348,27 @@ extern void draw_board ( map _map )
 static map placement_display;
 static volatile bool placement_display_ready = false;
 
+static void store_message(char *message, unsigned length)
+{
+    if (message == NULL || length < 8U || length > 127U)
+        return;
+
+    uint32_t saved = __get_PRIMASK();
+    __disable_irq();
+
+    Animate_On = 0;
+    placement_display_ready = false;
+
+    Save_Pointer = message;
+    Message_Pointer = message;
+    Message_Length = (char)length;
+    Delay_msec = 200;
+    Delay_counter = 0;
+
+    Animate_On = 1;
+    __set_PRIMASK(saved);
+}
+
 void placement_display_step(void)
 {
     if (placement_display_ready && Animate_On == 0)
@@ -356,76 +377,38 @@ void placement_display_step(void)
     }
 }
 
-// Return true once for each debounced PC10 press.
-static bool placement_pressed(int player_number)
+static bool button_pressed(int context)
 {
-    // Static variables retain their values between calls to this function.
-
-    // Remember which player was handled during the previous call.
-    // -1 ensures the first player triggers the setup block below.
-    static int previous_player = -1;
-
-    // Remember the last observed button state.
-    // true means pressed, and false means released.
-    static bool previous_button = true;
-
-    // Remember whether a release has occurred so another press can count.
-    // false prevents a held button from repeatedly placing ships.
+    static int previous_context = -1;
+    static bool previous_button = false;
     static bool armed = false;
-
-    // Remember the time when the button last changed or setup began.
-    // This timestamp is used to measure the 20 ms debounce interval.
     static uint32_t changed_at = 0;
 
     bool button = device_state.pc10;
     uint32_t now = HAL_GetTick();
 
-    // Require a fresh release when a player's setup begins.
-    if (player_number != previous_player)
-    {
-        // Remember that this player's placement phase has begun.
-        previous_player = player_number;
-
-        // Start tracking the button from its current pressed/released state.
+    // Every new phase requires a release before accepting a press.
+    if (context != previous_context) {
+        previous_context = context;
         previous_button = button;
-
-        // Begin a new debounce interval using the current time.
         changed_at = now;
-
-        // Require this player to release the button before placing a ship.
-        // This prevents the previous phase's held press from carrying over.
         armed = false;
     }
 
-    if (button != previous_button)
-    {
-        // Remember the newly observed button state.
+    if (button != previous_button) {
         previous_button = button;
-
-        // Restart the debounce interval after every button change.
-        // Button bounce keeps restarting this timer until the input settles.
         changed_at = now;
     }
 
-    // Wait for the button state to remain stable for 20 ms.
     if ((uint32_t)(now - changed_at) < 20U)
-    {
         return false;
-    }
 
-    // !button means button is false, so PC10 is released.
-    // Reaching here means that release has been stable for at least 20 ms.
-    if (!button)
-    {
-        // Allow the next stable press to count as one placement request.
+    if (!button) {
         armed = true;
-
-        // Releasing the button does not request a placement.
         return false;
     }
 
-    if (armed)
-    {
+    if (armed) {
         armed = false;
         return true;
     }
@@ -521,7 +504,7 @@ static void place_boats(int player_number)
     }
 
     // Sample the button even when the position is invalid.
-    bool pressed = placement_pressed(player_number);
+    bool pressed = button_pressed(player_number == PLAYER_A ? STATE_P1_PLACE : STATE_P2_PLACE);
 
     if (pressed && valid)
     {
@@ -596,6 +579,9 @@ static int remaining_ships[PLAYER_QUANTITY] = { 7, 7 };
 static uint32_t shot_feedback_started_at = 0;
 static int winning_player = -1;
 
+static bool start_requested = false;
+static bool restart_requested = false;
+
 static bool feedback_finished(void)
 {
     return turn_shot_completed &&
@@ -634,7 +620,7 @@ static void take_shot(int shooter, int target)
                      : ((device_state._pa[1] * 3U) / 4096U); // 0..2
 
     // Reuse or mirror placement_pressed(shooter) so a held PC10 press does not fire immediately.
-    bool pressed = placement_pressed(shooter);
+    bool pressed = button_pressed(shooter == PLAYER_A ? STATE_P1_TURN : STATE_P2_TURN);
     bool repeat_shot = already_fired_at(shooter, vertical, x, y);
 
     if (pressed && !repeat_shot && !turn_shot_completed)
@@ -694,8 +680,10 @@ extern void game_logic ( void )
 	switch (state)
 	{
 		case STATE_START:
-			if ( device_state.pc10 )
+			if ( start_requested ) {
+				start_requested = false;
 				state = STATE_P1_PLACE;
+			}
 			break;
 
 		// player 1 places boats
@@ -746,7 +734,8 @@ extern void game_logic ( void )
 
 		// game over
 		case STATE_RESULT:
-			if ( device_state.pc10 )
+			if ( restart_requested )
+				restart_requested = false;
 				state = STATE_START;
 			break;
 
@@ -765,6 +754,9 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
 
 	// todo
     static bool initialized = false;
+
+    start_requested = false;
+    restart_requested = false;
 
     // Static storage keeps the message available to SysTick.
     static char title[] =
@@ -795,20 +787,14 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
         remaining_ships[PLAYER_B] = 7;
         turn_shot_completed = false;
 
-        Save_Pointer = title;
-        Message_Pointer = title;
-        Message_Length = (char)(sizeof(title) / sizeof(title[0]));
-
-        Delay_msec = 200;
-        Delay_counter = 0;
-
-        Animate_On = 1;
+        store_message(title, sizeof(title));
         initialized = true;
     }
 
     // Prepare to leave the start screen.
-    if (device_state.pc10)
+    if (button_pressed(STATE_START))
     {
+    	start_requested = true;
         Animate_On = 0;
 
         // Allow initialization when a future game returns here.
@@ -848,12 +834,29 @@ void state_p2_turn(void)
     take_shot(PLAYER_B, PLAYER_A);
 }
 
-void state_result ( void )
+void state_result(void)
 {
+    static bool initialized = false;
 
-	// todo
-	//
+    static char message[] = {
+        SPACE, SPACE, SPACE, SPACE,
+        SPACE, SPACE, SPACE, SPACE,
 
-	// done
-	return;
+        CHAR_P, CHAR_1, SPACE,
+        CHAR_W, CHAR_I, CHAR_N, CHAR_S,
+
+        SPACE, SPACE, SPACE, SPACE,
+        SPACE, SPACE, SPACE, SPACE
+    };
+
+    if (!initialized) {
+        message[9] = winning_player == PLAYER_A ? CHAR_1 : CHAR_2;
+        store_message(message, sizeof(message));
+        initialized = true;
+    }
+
+    if (button_pressed(STATE_RESULT)) {
+        restart_requested = true;
+        initialized = false;
+    }
 }
