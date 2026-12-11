@@ -2,8 +2,6 @@
 #include "stm32f4xx_hal.h"
 #include <stddef.h>
 
-// Example values assuming TIM7 ticks at ~125 kHz (1 tick = 8 us).
-// Adjust period_ticks and duration_ticks to match your actual TIM7 interrupt rate.
 static const sfx_note_t sfx_start[] = {
 	{ 120U, 8750U },  // ~70 ms tone
 	{ 95U,  8750U },
