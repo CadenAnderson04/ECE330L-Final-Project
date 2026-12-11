@@ -22,6 +22,7 @@
 #include "stm32f4xx_it.h"
 #include "seg7.h"
 #include "tmpl.h"
+#include "sound.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 /* USER CODE END Includes */
@@ -246,40 +247,8 @@ void TIM7_IRQHandler(void)
 {
   /* USER CODE BEGIN TIM7_IRQn 0 */
 
-	/* Increment TONE counter and dimming ramp counter */
-	TONE++;
 	ramp++;
-
-	/* This code plays the song from the song array structure */
-	if ((Music_ON > 0) && (Song[INDEX].note > 0) && ((Song[INDEX].tempo/Song[INDEX].size - Song[INDEX].space) > COUNT))
-	{
-
-		if (Song[INDEX].note <= TONE)
-		{
-			GPIOD->ODR ^= 1;
-			TONE = 0;
-		}
-	}
-	else if ((Music_ON > 0) && Song[INDEX].tempo/Song[INDEX].size > COUNT)
-	{
-		TONE = 0;
-	}
-	else if ((Music_ON > 0) && Song[INDEX].tempo/Song[INDEX].size == COUNT)
-	{
-		COUNT = 0;
-		TONE = 0;
-		if (!(Song[INDEX].end))
-				{
-					INDEX++;
-					Save_Note = Song[INDEX].note;
-				}
-	}
-	else if (Music_ON == 0)
-		{
-			TONE = 0;
-			COUNT = 0;
-		}
-
+	sound_isr_step_tim7();
 
 	/* This code dims the RGB LEDs using PWM */
 	if (DIM_Enable > 0)

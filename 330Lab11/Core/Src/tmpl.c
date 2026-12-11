@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "sound.h"
 
 // forward declarations
 static void poll_switches ( void );
@@ -506,33 +507,40 @@ static void place_boats(int player_number)
     // Sample the button even when the position is invalid.
     bool pressed = button_pressed(player_number == PLAYER_A ? STATE_P1_PLACE : STATE_P2_PLACE);
 
-    if (pressed && valid)
+    if (pressed)
     {
-        // A single ship occupies one display segment.
-        // A double ship occupies two display segments.
-        // This loop marks each occupied segment in the local board copy.
-        // Here, HIT makes the ship segment display at full brightness.
-        for (int i = 0; i < length; i++)
+        if(valid)
         {
-            if (vertical)
-            {
-                // Keep column x fixed and move down through rows y + i.
-                board.vertical[y + i][x] = HIT;
-            }
-            else
-            {
-                // Keep row y fixed and move right through columns x + i.
-                board.horizontal[y][x + i] = HIT;
-            }
+			// A single ship occupies one display segment.
+			// A double ship occupies two display segments.
+			// This loop marks each occupied segment in the local board copy.
+			// Here, HIT makes the ship segment display at full brightness.
+			for (int i = 0; i < length; i++)
+			{
+				if (vertical)
+				{
+					// Keep column x fixed and move down through rows y + i.
+					board.vertical[y + i][x] = HIT;
+				}
+				else
+				{
+					// Keep row y fixed and move right through columns x + i.
+					board.horizontal[y][x + i] = HIT;
+				}
+			}
+
+			// Copy the completed local board into this player's saved ship map.
+			// This preserves the ship after this function returns.
+			players[player_number].maps[SHIP] = board;
+
+			// Count one successfully placed ship.
+			// A double occupies two segments but still counts as one ship.
+			players[player_number].boats++;
+
+			sound_play(SFX_PLACE_VALID);
+        } else {
+			sound_play(SFX_PLACE_ERR); //If placement invalid, alert user
         }
-
-        // Copy the completed local board into this player's saved ship map.
-        // This preserves the ship after this function returns.
-        players[player_number].maps[SHIP] = board;
-
-        // Count one successfully placed ship.
-        // A double occupies two segments but still counts as one ship.
-        players[player_number].boats++;
     }
 
     // Preview every segment of the ship using the blinking cursor.
@@ -623,27 +631,41 @@ static void take_shot(int shooter, int target)
     bool pressed = button_pressed(shooter == PLAYER_A ? STATE_P1_TURN : STATE_P2_TURN);
     bool repeat_shot = already_fired_at(shooter, vertical, x, y);
 
-    if (pressed && !repeat_shot && !turn_shot_completed)
+    if (pressed && !turn_shot_completed)
     {
-        cell_t *target_ship_cell = get_map_cell(target, SHIP, vertical, x, y);
-        cell_t *shooter_shot_cell = get_map_cell(shooter, SHOT, vertical, x, y);
-
-        if (*target_ship_cell == HIT)
+        if(repeat_shot) // Alert user of invalid shot placement, proceed through expected shot sequence otherwise
         {
-            *shooter_shot_cell = HIT;
-            *target_ship_cell = STILL; // Mark segment destroyed so it is not counted twice.
-            if (remaining_ships[target] > 0)
-            {
-                remaining_ships[target]--;
-            }
-        }
-        else
-        {
-            *shooter_shot_cell = MISS;
-        }
+			sound_play(SFX_PLACE_ERR);
 
-        shot_feedback_started_at = HAL_GetTick();
-        turn_shot_completed = true;
+        } else {
+			cell_t *target_ship_cell = get_map_cell(target, SHIP, vertical, x, y);
+			cell_t *shooter_shot_cell = get_map_cell(shooter, SHOT, vertical, x, y);
+
+			if (*target_ship_cell == HIT)
+			{
+				*shooter_shot_cell = HIT;
+				*target_ship_cell = STILL; // Mark segment destroyed so it is not counted twice.
+				if (remaining_ships[target] > 0)
+				{
+					remaining_ships[target]--;
+				}
+
+				if(remaining_ships[target] == 0)
+				{
+					sound_play(SFX_WIN);
+				} else {
+					sound_play(SFX_HIT);
+				}
+			}
+			else
+			{
+				*shooter_shot_cell = MISS;
+				sound_play(SFX_MISS);
+			}
+
+			shot_feedback_started_at = HAL_GetTick();
+			turn_shot_completed = true;
+        }
     }
 
     // Build display image from the shooter's SHOT map plus a blinking CURSOR at (x, y).
@@ -795,6 +817,7 @@ void state_start ( void ) // High Level functionality, display BATTLESHIP until 
     if (button_pressed(STATE_START))
     {
     	start_requested = true;
+    	sound_play(SFX_START);
         Animate_On = 0;
 
         // Allow initialization when a future game returns here.
@@ -852,6 +875,10 @@ void state_result(void)
     if (!initialized) {
         message[9] = winning_player == PLAYER_A ? CHAR_1 : CHAR_2;
         store_message(message, sizeof(message));
+        if(winning_player == PLAYER_A || winning_player == PLAYER_B)
+        {
+        	sound_play(SFX_WIN);
+        }
         initialized = true;
     }
 
