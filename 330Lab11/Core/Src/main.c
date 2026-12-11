@@ -164,6 +164,7 @@ int main(void)
 
   /*** Configure GPIOs ***/
   GPIOD->MODER = 0x55555555; // set all Port D pins to outputs
+  GPIOD->ODR |= (1U << 13) | (1U << 14) | (1U << 15); // Turn off the active-low RGB channels.
   GPIOA->MODER |= 0x000000FF; // Port A mode register - make A0 to A3 analog pins
   GPIOE->MODER |= 0x55555555; // Port E mode register - make E0 to E15 outputs
   GPIOC->MODER |= 0x0; // Port C mode register - all inputs
